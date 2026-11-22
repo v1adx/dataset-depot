@@ -32,10 +32,12 @@ the code rather than written beside it. Its module docstring is its
 documentation.
 
 **Versions move only when inputs move.** Every dataset carries a version, and a
-dependant recomputes when a ref's version is newer than its own. A version
-moves when the source says it moved, when fresh data arrives, or when the code
-that produces it changes — never because work merely ran. A result identical
-to the stored one keeps its version, so nothing downstream wakes for it.
+dependant recomputes when a ref's version is newer than the inputs it has
+already answered. A version moves when the source says it moved, when fresh
+data arrives, or when the code that produces it changes — never because work
+merely ran. A result identical to the stored one keeps its version, so nothing
+downstream wakes for it; the refs it answered are remembered apart from the
+version (`inputs` in the metafile), so they do not wake it again either.
 
 **Freshness is declared, not scheduled.** Each dataset says how to tell it has
 gone stale: a *probe* asks the source cheaply for its version (a file's mtime, a

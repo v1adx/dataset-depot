@@ -834,3 +834,44 @@ def test_keep_going_runs_everything_that_does_not_depend_on_the_failure():
     assert "api down" in decisions["raw:bad"].error
     assert not decisions["t:below"].works and "raw:bad" in decisions["t:below"].reason
     assert decisions["raw:good"].works and not decisions["raw:good"].error
+
+
+def test_a_ref_that_moved_without_changing_the_result_is_absorbed():
+    """A ref moves; the dependant recomputes and lands on what it already had.
+
+    Its version must not move — nothing downstream should stir — but the move
+    it has just answered must not keep waking it either. Before, the version
+    went back and the ref stayed newer, so every later run recomputed it again:
+    a Grist table edited in a column the transform never reads, for ever.
+    """
+    rows = [{"n": [1, 2], "note": ["a", "b"]}]
+    src = Dataset(name="src", type="t", threshold=0,
+                  extractors=[lambda d: setattr(d, "dataframe", pd.DataFrame(rows[0]))])
+    calls = []
+
+    def transform(d):
+        calls.append(1)
+        d.dataframe = src.dataframe[["n"]].copy()
+
+    derived = Dataset(name="derived", type="t", refs=[src], transforms=[transform])
+    downstream = _counter()
+    leaf = Dataset(name="leaf", type="t", refs=[derived], transforms=[downstream])
+
+    run(leaf)
+    version = derived.changed
+    assert len(calls) == 1 and len(downstream.calls) == 1
+
+    rows[0] = {"n": [1, 2], "note": ["a", "edited"]}  # a column it does not read
+    decisions = {d.dataset.key: d for d in run(leaf)}
+    assert len(calls) == 2
+    assert "content unchanged" in decisions["t:derived"].reason
+    assert derived.changed == version
+    assert len(downstream.calls) == 1  # nothing downstream stirs
+
+    run(leaf)  # the source is quiet again
+    assert len(calls) == 2, "recomputed again over a move it had already answered"
+
+    # And the answer survives the process.
+    fresh = Dataset(name="derived", type="t", refs=[src], transforms=[transform])
+    run(fresh)
+    assert len(calls) == 2

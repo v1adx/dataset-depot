@@ -139,7 +139,7 @@ flowchart TD
   T0y --> RF
   T1 -- no --> RF
   T1y --> RF
-  RF{"Dependency newer than the data?"}
+  RF{"Dependency newer than what the data answers?"}
   RF -- yes --> RFy["Extract and transform"]
   RF -- no --> Fin["Verdict ready"]
   RFy --> Fin
@@ -239,8 +239,8 @@ flowchart TD
           <tr><td>probe moved</td><td>extract, validate</td><td>the source reported a version newer than the data</td></tr>
           <tr><td>first run</td><td>extract, validate</td><td>the node has a shelf life and its source was never visited</td></tr>
           <tr><td>source outdated</td><td>extract, validate</td><td>the shelf life has passed since the last visit to the source</td></tr>
-          <tr><td>ref &lt;key&gt;</td><td>all</td><td>a dependency is newer than the node's data</td></tr>
-          <tr><td>content unchanged</td><td>no delivery</td><td>work ran but the data matched the cache; the version was rolled back</td></tr>
+          <tr><td>ref &lt;key&gt;</td><td>all</td><td>a dependency is newer than the inputs the node's data was last computed from</td></tr>
+          <tr><td>content unchanged</td><td>no delivery</td><td>work ran but the data matched the cache; the version was rolled back, the refs it answered are remembered</td></tr>
           <tr><td>recomputed, not stored</td><td>no delivery</td><td>forced recompute from unchanged inputs: nothing to store</td></tr>
           <tr><td>probe failed: …</td><td>none</td><td>the source did not answer the version question</td></tr>
           <tr><td>module edited after import</td><td>none</td><td>the module's code was edited after the process started</td></tr>

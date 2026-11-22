@@ -15,6 +15,7 @@ from nicegui import ui
 
 from . import theme
 from .catalog import _format_age
+from .groups import group_label, present
 from .settings import Settings
 
 
@@ -115,6 +116,7 @@ class FlowGraph:
     def __init__(self):
         self._id = f"cy{uuid.uuid4().hex[:8]}"
         self._node_select_handlers: list = []
+        self._group_toggle_handlers: list = []
         self._positions_handlers: list = []
 
         ui.add_head_html(
@@ -127,11 +129,17 @@ class FlowGraph:
             ui.html(f'<div id="{self._id}" style="position:absolute;inset:0;"></div>')
 
         ui.on("cy_node_click", self._on_node_click)
+        ui.on("cy_group_toggle", self._on_group_toggle)
         ui.on("cy_positions_changed", self._on_positions_changed)
 
     def _on_node_click(self, e) -> None:
         data = e.args if not isinstance(e.args, list) else e.args[0]
         for handler in self._node_select_handlers:
+            handler(data)
+
+    def _on_group_toggle(self, e) -> None:
+        data = e.args if not isinstance(e.args, list) else e.args[0]
+        for handler in self._group_toggle_handlers:
             handler(data)
 
     def _on_positions_changed(self, e) -> None:
@@ -143,16 +151,58 @@ class FlowGraph:
         self._node_select_handlers.append(handler)
         return self
 
+    def on_group_toggle(self, handler):
+        """A double click on a group: a collapsed card or the frame of an expanded
+        one. The handler gets ``{"id", "collapsed", "positions"}`` — the
+        positions as they are on screen, which a drag may not have saved yet."""
+        self._group_toggle_handlers.append(handler)
+        return self
+
+    def replace(self, nodes: list[dict], edges: list[dict], member_of: dict[str, str] | None = None) -> None:
+        """Swap what is drawn without rebuilding the page: no layout runs, the
+        pan and the zoom stay, every card lands on the position it is given.
+
+        Frames go in before their cards — a child added before its parent
+        exists is drawn as a card of its own.
+        """
+        frames = [n for n in nodes if n["data"].get("group") and not n["data"].get("collapsed")]
+        rest = [n for n in nodes if n not in frames]
+        elements = json.dumps(frames + rest + edges, ensure_ascii=False)
+        members = json.dumps(member_of or {}, ensure_ascii=False)
+        ui.run_javascript(
+            f"(function(){{var c=document.getElementById('{self._id}');"
+            f"if(!c||!c._cy)return;var cy=c._cy;"
+            f"cy.batch(function(){{cy.elements().remove();cy.add({elements});}});"
+            f"c._memberOf={members};c._groupState={{}};"
+            f"}})();"
+        )
+
+    async def selected(self) -> list[str]:
+        """The ids of the selected cards and groups, in the order cytoscape has them."""
+        ids = await ui.run_javascript(
+            f"(function(){{var c=document.getElementById('{self._id}');"
+            f"if(!c||!c._cy)return [];"
+            f"return c._cy.nodes(':selected').map(function(n){{return n.id();}});}})()"
+        )
+        return list(ids or [])
+
     def on_positions_changed(self, handler):
         self._positions_handlers.append(handler)
         return self
 
-    def refresh_labels(self, rows) -> None:
-        """Refresh every label at once — the periodic tick, not a run event."""
+    def refresh_labels(self, rows, groups: dict | None = None) -> None:
+        """Refresh every label at once — the periodic tick, not a run event.
+
+        A collapsed group's card is relabelled from its members: no run event
+        ever names it, so this tick is what keeps its age honest.
+        """
         updates = {
             r["key"]: make_label(r["type"], r["name"], float(r["epoch"]))
             for r in rows.to_dict("records")
         }
+        for gid, group in present(groups or {}, rows["key"]).items():
+            if group.collapsed:
+                updates[gid] = group_label(group, rows)
         ui.run_javascript(
             f"(function(){{var c=document.getElementById('{self._id}');"
             f"if(!c||!c._cy)return;"
@@ -173,6 +223,18 @@ class FlowGraph:
             f"(function(){{var c=document.getElementById('{self._id}');"
             f"if(!c||!c._cy)return;"
             f"var p={payload};var n=c._cy.getElementById(p.key);"
+            # A member of a collapsed group is not on the canvas; its card is.
+            # The card shows the worst of what its members are doing.
+            f"var g=n.empty()&&c._memberOf?c._memberOf[p.key]:null;"
+            f"if(g){{var card=c._cy.getElementById(g);if(card.empty())return;"
+            f"c._groupState=c._groupState||{{}};"
+            f"var st=c._groupState[g]=c._groupState[g]||{{}};st[p.key]=p.state;"
+            f"var all=Object.keys(st).map(function(k){{return st[k];}});"
+            f"card.removeClass('running error');"
+            f"if(all.indexOf('error')>=0)card.addClass('error');"
+            f"else if(all.indexOf('running')>=0)card.addClass('running');"
+            f"if(p.state!=='running')card.data('loaded',1);"
+            f"return;}}"
             f"if(n.empty())return;"
             f"n.removeClass('running error');"
             f"if(p.state==='running')n.addClass('running');"
@@ -200,8 +262,12 @@ class FlowGraph:
         else:
             self.mark(key, "idle", reason=decision.reason)
 
-    def init(self, nodes: list[dict], edges: list[dict], has_positions: bool = True) -> None:
+    def init(self, nodes: list[dict], edges: list[dict], has_positions: bool = True,
+             member_of: dict[str, str] | None = None) -> None:
+        """Draw the graph. ``member_of`` maps the members of collapsed groups to
+        their cards, so a run event for a hidden member lights its card."""
         elements_json = json.dumps(nodes + edges, ensure_ascii=False)
+        member_json = json.dumps(member_of or {}, ensure_ascii=False)
         node_w = theme.NODE_WIDTH
         node_h = theme.NODE_HEIGHT
         element_id = self._id
@@ -279,6 +345,31 @@ class FlowGraph:
                 style: {{ 'background-color': '{theme.ERROR_COLOR}', 'border-color': '{theme.ERROR_COLOR}' }}
             }},
             {{
+                selector: 'node.group-card',
+                style: {{
+                    'border-width': 4,
+                    'border-style': 'double',
+                    'font-weight': 'bold'
+                }}
+            }},
+            {{
+                selector: 'node.group-frame',
+                style: {{
+                    'background-color': '{theme.GROUP_FRAME_COLOR}',
+                    'background-opacity': 0.5,
+                    'border-color': '{theme.GROUP_BORDER_COLOR}',
+                    'border-style': 'dashed',
+                    'border-width': 2,
+                    'shape': 'roundrectangle',
+                    'padding': '{theme.GROUP_PADDING}px',
+                    'text-valign': 'top',
+                    'text-halign': 'center',
+                    'text-margin-y': -4,
+                    'font-weight': 'bold',
+                    'color': '#334155'
+                }}
+            }},
+            {{
                 selector: 'edge',
                 style: {{
                     'width': 2,
@@ -295,6 +386,7 @@ class FlowGraph:
     }});
 
     container._cy = cy;
+    container._memberOf = {member_json};
 
     var tip = document.createElement('div');
     tip.style.cssText = 'position:absolute;display:none;z-index:20;'
@@ -364,6 +456,7 @@ class FlowGraph:
         cy.one('layoutstop', function() {{
             var positions = {{}};
             cy.nodes().forEach(function(n) {{
+                if (n.isParent()) return;  // a frame's place is its cards'; saving it would overwrite its card's
                 positions[n.id()] = {{ x: Math.round(n.position('x')), y: Math.round(n.position('y')) }};
             }});
             window.emitEvent('cy_positions_changed', positions);
@@ -372,7 +465,24 @@ class FlowGraph:
 
     cy.on('tap', 'node', function(e) {{
         var node = e.target;
-        window.emitEvent('cy_node_click', {{ id: node.id(), type: node.data('type') }});
+        // A modified click only adds to the selection (to make a group of it);
+        // switching the panel on every one of them would be noise.
+        var o = e.originalEvent;
+        if (o && (o.shiftKey || o.ctrlKey || o.metaKey)) return;
+        // A single click on a group selects it and shows its members in the
+        // panel; folding and unfolding is the double click.
+        window.emitEvent('cy_node_click', {{ id: node.id(), type: node.data('type') || '', group: !!node.data('group') }});
+    }});
+
+    cy.on('dbltap', 'node', function(e) {{
+        var node = e.target;
+        if (!node.data('group')) return;
+        var positions = {{}};
+        cy.nodes().forEach(function(n) {{
+            if (n.isParent()) return;
+            positions[n.id()] = {{ x: Math.round(n.position('x')), y: Math.round(n.position('y')) }};
+        }});
+        window.emitEvent('cy_group_toggle', {{ id: node.id(), collapsed: !!node.data('collapsed'), positions: positions }});
     }});
 
     var dragTimer = null;
@@ -381,6 +491,7 @@ class FlowGraph:
         dragTimer = setTimeout(function() {{
             var positions = {{}};
             cy.nodes().forEach(function(n) {{
+                if (n.isParent()) return;  // a frame's place is its cards'; saving it would overwrite its card's
                 positions[n.id()] = {{ x: Math.round(n.position('x')), y: Math.round(n.position('y')) }};
             }});
             window.emitEvent('cy_positions_changed', positions);

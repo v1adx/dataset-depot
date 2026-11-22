@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Callable
+
+import pandas as pd
 
 from nicegui import ui
 
@@ -37,6 +40,14 @@ class DatasetPanel:
 
             with ui.column().classes("w-full gap-3 overflow-x-hidden") as self._content:
                 store = ViewStore(active().state / "views")
+
+                # A selected group: its name above the index rows of its members.
+                with ui.card().classes("w-full no-shadow bg-blue-grey-1") as self._group_card:
+                    with ui.row().classes("items-center justify-between w-full"):
+                        self._group_name = ui.label("").classes("text-bold")
+                        ui.badge("GROUP").props("color=blue-grey-7")
+                    self._group_info = ui.label("").classes("text-xs text-gray-500")
+                self._group_card.set_visibility(False)
 
                 self._meta = DatasetMetaCard(
                     on_force=self.force,
@@ -110,6 +121,25 @@ class DatasetPanel:
             self._last_error = f"{key}: {detail}"
             self._set_state("loaded")
 
+    def show_group(self, gid: str, name: str, table: pd.DataFrame) -> None:
+        """A group in place of a dataset: the index rows of its members.
+
+        Nothing runs. A group is not a dataset and has no pipeline of its own;
+        the table says what is known about each member, as the index does. The
+        column choice is remembered per group, under its id.
+        """
+        self._dts = None
+        self._meta.container.set_visibility(False)
+        self._group_card.set_visibility(True)
+        self._group_name.set_text(name)
+        self._group_info.set_text(f"{len(table)} datasets")
+        try:
+            self._table.refresh(SimpleNamespace(key=gid, dataframe=table))
+        except Exception as exc:
+            ui.notify(f"Could not render {name}: {describe(exc, f'render failed: {gid}')}",
+                      type="negative")
+        self._set_state("loaded")
+
     def current_key(self) -> str | None:
         if not self._dts:
             return None
@@ -163,6 +193,8 @@ class DatasetPanel:
 
     def _refresh_all(self) -> None:
         dts = self._dts
+        self._group_card.set_visibility(False)
+        self._meta.container.set_visibility(True)
         self._meta.refresh(dts)
         self._views.refresh(dts)
         self._table.refresh(dts)

@@ -1,6 +1,8 @@
 import importlib
 import os
 import sys
+import shutil
+import time
 
 import pandas as pd
 import pytest
@@ -448,6 +450,36 @@ def test_reload_sees_a_dataset_added_after_the_index_was_built(tiny_depot):
 
     assert "raw:latecomer" in [ref.key for ref in d.refs]
     assert "latecomer" in d.load()["name"].tolist()
+
+
+def test_reload_forgets_a_dataset_moved_to_another_folder(tiny_depot):
+    """A move keeps the file's mtime, so the probe cannot see it.
+
+    The stored table would go on listing the old key — across restarts too,
+    since it lives on disk — and miss the new one. Reload is the way out: it
+    drops the stored table, and the next load walks the tree again.
+    """
+    d = DatasetIndex(name="index", type="t")
+    keys = lambda df: (df["type"] + ":" + df["name"]).tolist()
+    assert "raw:derived" in keys(d.load())
+
+    past = time.time() - 3600
+    (tiny_depot / "assets").mkdir()
+    (tiny_depot / "assets" / "__init__.py").write_text("", encoding="utf-8")
+    os.utime(tiny_depot / "assets" / "__init__.py", (past, past))
+    shutil.move(tiny_depot / "raw" / "derived.py", tiny_depot / "assets" / "derived.py")
+    os.utime(tiny_depot / "assets" / "derived.py", (past, past))
+    importlib.invalidate_caches()
+
+    # A new process sees what the old one stored: the move went unnoticed.
+    stale = DatasetIndex(name="index", type="t")
+    assert "raw:derived" in keys(stale.load())
+
+    stale.reload()
+
+    fresh = keys(stale.load())
+    assert "assets:derived" in fresh
+    assert "raw:derived" not in fresh
 
 
 def test_run_all_brings_the_whole_depot_up_to_date(tiny_depot):

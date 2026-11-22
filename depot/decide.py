@@ -96,10 +96,14 @@ def decide(
             r.certain = True
             r.reasons.append("source outdated")
 
+    # Against what the stored result already answers, not only its version: a
+    # recomputation over moved refs that gave back the same data keeps the
+    # version, and must not leave those refs looking new for ever after.
     versions = ref_changed or {}
+    answered = max(dts.changed, dts.inputs)
     moved = [
         ref for ref in dts.refs
-        if versions.get(ref.key, ref.changed) > dts.changed
+        if versions.get(ref.key, ref.changed) > answered
     ]
     if moved:
         r.extract = r.transform = True

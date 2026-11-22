@@ -129,17 +129,21 @@ class DatasetIndex(Dataset):
     def reload(self, _: Dataset | None = None) -> None:
         """Read the depot again: which datasets are there now, and what they need.
 
-        The table looks after itself — the probe watches every module, so an
-        edit rebuilds it. The refs do not: they are gathered once, at
-        construction, and a dataset written while this process runs is absent
-        from them, which is enough for ``run_all`` to skip it.
+        The table mostly looks after itself — the probe watches the mtime of
+        every module, so an edit rebuilds it. A move or a deletion it cannot
+        see: a moved file keeps its mtime, a deleted one leaves nothing to
+        watch, and the stored table goes on listing the old keys. So this
+        drops the stored table as well, and the next load builds it from a
+        fresh walk of the tree. The refs need the same: they are gathered once,
+        at construction, and a dataset written while this process runs is
+        absent from them, which is enough for ``run_all`` to skip it.
 
         The ignored argument is the utility contract — a manual action is
         called with the dataset it belongs to, and here that is this one.
         """
         if self.load_all:
             self.refs = self._every_other_dataset()
-        self._dataframe = None
+        self.reset()
 
     def run_all(self, _: Dataset | None = None, force: bool = False) -> None:
         """Bring every dataset in the depot up to date, then describe what came out.

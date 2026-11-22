@@ -50,6 +50,7 @@ class Meta:
     shape: tuple[int, int] | None = None
     digest: str = ""  # fingerprint of the stored content, see save()
     source: str = ""  # fingerprint of the module that declared the dataset
+    inputs: float = 0.0  # the newest ref version the stored result answers, see Dataset.inputs
 
 
 def _stem(dts: Dataset) -> Path:
@@ -90,6 +91,7 @@ def read_meta(dts: Dataset) -> Meta:
             shape=tuple(shape) if shape else None,
             digest=str(payload.get("digest", "")),
             source=str(payload.get("source", "")),
+            inputs=float(payload.get("inputs", 0.0)),
         )
     except (ValueError, KeyError, TypeError):
         return Meta()
@@ -124,6 +126,7 @@ def _write_meta(dts: Dataset, meta: Meta) -> None:
             "shape": list(meta.shape) if meta.shape else None,
             "digest": meta.digest,
             "source": meta.source,
+            "inputs": meta.inputs,
         }
     )
     _replace(meta_path(dts), lambda tmp: Path(tmp).write_text(text, encoding="utf-8"))
@@ -268,7 +271,7 @@ def save(dts: Dataset) -> bool:
     empty frame, and a product says it by matching its own fingerprint. The
     caller uses the answer to leave the version where it was.
     """
-    meta = Meta(timestamp=dts.timestamp, changed=dts.changed, source=source_digest(dts))
+    meta = Meta(timestamp=dts.timestamp, changed=dts.changed, source=source_digest(dts), inputs=dts.inputs)
 
     if not dts.cache:
         _write_meta(dts, meta)
@@ -300,6 +303,7 @@ def touch(dts: Dataset) -> None:
     """
     meta = read_meta(dts)
     meta.timestamp, meta.changed = dts.timestamp, dts.changed
+    meta.inputs = dts.inputs
     # The module fingerprint moves with the visit. Leaving it behind would
     # report the same edit as news on every run for ever after.
     meta.source = source_digest(dts)

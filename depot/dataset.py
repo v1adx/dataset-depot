@@ -225,6 +225,10 @@ class Dataset:
 
     timestamp: float = 0.0
     changed: float = 0.0
+    # The newest ref version the stored result was last computed from. Usually
+    # the same as `changed`; behind it when a recomputation over moved refs gave
+    # back what was already stored, and the version rightly stayed where it was.
+    inputs: float = field(default=0.0, repr=False)
 
     source: Path | None = field(default=None, repr=False, init=False)
     _source_digest: str = field(default="", repr=False, init=False)
@@ -321,6 +325,7 @@ class Dataset:
         if self._meta_loaded:
             self._dataframe = None
         self.timestamp, self.changed = disk
+        self.inputs = meta.inputs
         self._seen = disk
         self._meta_loaded = True
 
@@ -335,6 +340,7 @@ class Dataset:
         self._dataframe = None
         self.timestamp = 0.0
         self.changed = 0.0
+        self.inputs = 0.0
         self._meta_loaded = True
         self._seen = (0.0, 0.0)
         cache.drop(self)

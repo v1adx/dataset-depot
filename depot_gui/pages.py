@@ -25,6 +25,7 @@ from .components.tabulator_settings import TabulatorPageSettings
 from .components.tabulator_table import TabulatorTable
 from .components.views_bar import KINDS, save_config
 from .flow import FlowGraph, build_edges, build_nodes
+from .groups import GroupStore, apply_groups, collapsed_members, members_table, middle
 from .panel import DatasetPanel
 from .settings import Settings, configure
 from .state import StateFile
@@ -102,6 +103,7 @@ def start(settings: Settings) -> None:
     mount_artifacts()
     catalog = Catalog(settings)
     positions = StateFile(settings.state / "layout.json")
+    groups = GroupStore(settings.state / "groups.json")
 
     @ui.page("/clear-data")
     def clear_data() -> None:
@@ -110,7 +112,7 @@ def start(settings: Settings) -> None:
 
     @ui.page("/")
     async def index(client: Client) -> None:
-        await _index_page(client, catalog, positions, settings)
+        await _index_page(client, catalog, positions, groups, settings)
 
     views = ViewStore(settings.state / "views")
 
@@ -126,7 +128,7 @@ def start(settings: Settings) -> None:
     ui.run(title=settings.title, port=settings.port, reload=False)
 
 
-async def _index_page(client, catalog, positions, settings) -> None:
+async def _index_page(client, catalog, positions, groups, settings) -> None:
     ui.query("body").style("margin:0;overflow:hidden;")
 
     splitter = ui.splitter(value=theme.SPLITTER_DEFAULT).classes("w-full h-screen")
@@ -164,6 +166,16 @@ async def _index_page(client, catalog, positions, settings) -> None:
             ).props("flat round size=sm").classes(
                 "absolute top-2 left-2 z-10 bg-white/70"
             ).tooltip(f"{catalog.index_key} — what the depot holds")
+            ui.button(icon="workspaces", on_click=lambda: asyncio.create_task(make_group())).props(
+                "flat round size=sm"
+            ).classes("absolute top-2 left-12 z-10 bg-white/70").tooltip(
+                "Group the selected cards (Shift-drag or Ctrl-click to select)"
+            )
+            ui.button(icon="workspaces_outline", on_click=lambda: asyncio.create_task(ungroup())).props(
+                "flat round size=sm"
+            ).classes("absolute top-2 left-[5.5rem] z-10 bg-white/70").tooltip(
+                "Ungroup the selected groups"
+            )
             ui.button(icon="open_in_full", on_click=lambda: expand("left")).props(
                 "flat round size=sm"
             ).classes("absolute top-2 right-2 z-10 bg-white/70")
@@ -187,14 +199,82 @@ async def _index_page(client, catalog, positions, settings) -> None:
     ).classes("absolute bottom-2 right-2 z-10 bg-white/70")
 
     panel.on_node_event(node_painter(flow))
-    ui.timer(5.0, lambda: flow.refresh_labels(catalog.rows()))
+    ui.timer(5.0, lambda: flow.refresh_labels(catalog.rows(), groups.all()))
 
     async def on_node_selected(data: dict) -> None:
         with client:
+            group = groups.all().get(data.get("id", ""))
+            if group is not None:
+                panel.show_group(group.id, group.name, members_table(catalog.rows(), group))
+                return
             await panel.select(data.get("id", ""))
 
     flow.on_node_select(lambda d: asyncio.create_task(on_node_selected(d)))
-    flow.on_positions_changed(lambda pos: positions.write(pos))
+    # Merged, not replaced: the members of a collapsed group are not on the
+    # canvas, and their places have to be there when it unfolds.
+    flow.on_positions_changed(lambda pos: positions.write({**positions.read(), **pos}))
+
+    # A group changes what is drawn, so the elements are drawn again from the
+    # index, the positions and the groups — in place, the page and the view stay.
+    def scene() -> tuple[list[dict], list[dict], dict[str, str]]:
+        rows, saved, stored = catalog.rows(), positions.read(), groups.all()
+        nodes, edges = apply_groups(rows, build_nodes(rows, saved, settings), build_edges(rows),
+                                    stored, saved)
+        return nodes, edges, collapsed_members(stored, rows["key"])
+
+    def redraw() -> None:
+        flow.replace(*scene())
+
+    def toggle_group(data: dict) -> None:
+        group = groups.all().get(data.get("id", ""))
+        if group is None:
+            return
+        # What is on screen first: a card dragged a moment ago may not be saved
+        # yet, and it is about to leave the canvas.
+        positions.write({**positions.read(), **(data.get("positions") or {})})
+        groups.set_collapsed(group.id, not data.get("collapsed", False))
+        redraw()
+
+    flow.on_group_toggle(toggle_group)
+
+    async def make_group() -> None:
+        with client:
+            known = groups.all()
+            chosen: list[str] = []
+            for key in await flow.selected():
+                # A group in the selection brings its members into the new one.
+                chosen += known[key].members if key in known else [key]
+            chosen = [k for k in dict.fromkeys(chosen) if k != catalog.index_key]
+            if len(chosen) < 2:
+                ui.notify("Select at least two cards: Shift-drag a box, or Ctrl-click them.")
+                return
+            with ui.dialog() as dialog, ui.card():
+                ui.label(f"Group {len(chosen)} datasets")
+                name = ui.input("Name", value=_common_name(chosen)).props("autofocus").classes("w-64")
+                with ui.row():
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+                    ui.button("Group", on_click=lambda: dialog.submit(name.value))
+                name.on("keydown.enter", lambda: dialog.submit(name.value))
+            given = await dialog
+            if given is None:
+                return
+            group = groups.create(given, chosen)
+            saved = positions.read()
+            place = middle(saved, group.members)
+            if place:
+                positions.write({**saved, group.id: place})
+            redraw()
+
+    async def ungroup() -> None:
+        with client:
+            known = groups.all()
+            chosen = [key for key in await flow.selected() if key in known]
+            if not chosen:
+                ui.notify("Select a group first: click its card or its frame.")
+                return
+            for gid in chosen:
+                groups.remove(gid)  # its cards come back to their own places
+            redraw()
 
     def on_orientation(e) -> None:
         data = e.args if not isinstance(e.args, list) else e.args[0]
@@ -207,14 +287,12 @@ async def _index_page(client, catalog, positions, settings) -> None:
     ui.on("orientation_change", on_orientation)
 
     saved = positions.read()
-    rows = catalog.rows()
-    nodes = build_nodes(rows, saved, settings)
-    edges = build_edges(rows)
+    nodes, edges, member_of = scene()
 
     async def delayed_init() -> None:
         await client.connected()
         with client:
-            flow.init(nodes, edges, bool(saved))
+            flow.init(nodes, edges, bool(saved), member_of)
             ui.run_javascript("""
                 function _updateOrientation() {
                     window.emitEvent('orientation_change', { portrait: window.innerHeight > window.innerWidth });
@@ -224,6 +302,21 @@ async def _index_page(client, catalog, positions, settings) -> None:
             """)
 
     asyncio.create_task(delayed_init())
+
+
+def _common_name(keys: list[str]) -> str:
+    """A name to start from: the prefix the names share, else their common type,
+    else the first name. Only a suggestion — the dialog lets it be changed."""
+    names = [k.split(":", 1)[-1] for k in keys]
+    prefix = names[0]
+    for name in names[1:]:
+        while not name.startswith(prefix):
+            prefix = prefix[:-1]
+    prefix = prefix.rstrip("_-. ")
+    if len(prefix) >= 3:
+        return prefix
+    types = {k.split(":", 1)[0] for k in keys if ":" in k}
+    return types.pop() if len(types) == 1 else names[0]
 
 
 def _run_button(key: str, catalog) -> None:

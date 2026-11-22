@@ -201,6 +201,7 @@ def _run_one(dts: Dataset, force: bool, on_event: Event | None) -> Decision:
     started = time.perf_counter()
     changed_before = dts.changed
     timestamp_before = dts.timestamp
+    inputs_before = dts.inputs
 
     try:
         stored = cache.read_meta(dts)
@@ -259,6 +260,9 @@ def _run_one(dts: Dataset, force: bool, on_event: Event | None) -> Decision:
             if decision.extract or decision.transform:
                 for validator in dts.validators:
                     validator(dts)
+                # The refs this result now answers, whatever becomes of the
+                # version below — see Dataset.inputs.
+                dts.inputs = max((r.changed for r in dts.refs), default=0.0)
 
             if moved and not cache.save(dts):
                 # The work ran and produced exactly what was already stored, so
@@ -284,7 +288,7 @@ def _run_one(dts: Dataset, force: bool, on_event: Event | None) -> Decision:
             # edit something to be compared against.
             backfill = cache.meta_path(dts).is_file() and not stored.source
 
-            if not moved and (dts.timestamp != timestamp_before or backfill):
+            if not moved and (dts.timestamp != timestamp_before or dts.inputs != inputs_before or backfill):
                 # Went to the source and found it quiet. The data is unchanged,
                 # but the visit has to survive the process or the timer restarts
                 # from scratch on every run.
@@ -295,6 +299,7 @@ def _run_one(dts: Dataset, force: bool, on_event: Event | None) -> Decision:
             # dependents in this same process would compute over invalid data.
             dts.changed = changed_before
             dts.timestamp = timestamp_before
+            dts.inputs = inputs_before
             raise
 
         # Past the write the version is earned: the data is computed, valid and
