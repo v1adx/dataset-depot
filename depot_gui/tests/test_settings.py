@@ -69,3 +69,14 @@ def test_no_password_means_no_prompt(tmp_path, monkeypatch):
 
 def test_the_password_stays_out_of_the_repr(tmp_path):
     assert "s3" not in repr(make(tmp_path, password="s3"))
+
+
+def test_the_host_comes_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEPOT_GUI_HOST", "127.0.0.1")
+    assert make(tmp_path).host == "127.0.0.1"
+    assert make(tmp_path, host="::1").host == "::1"
+
+
+def test_no_host_means_every_interface(tmp_path, monkeypatch):
+    monkeypatch.delenv("DEPOT_GUI_HOST", raising=False)
+    assert make(tmp_path).host is None

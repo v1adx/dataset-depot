@@ -26,6 +26,10 @@ class Settings:
     colors: dict[str, str] = field(default_factory=dict)
     title: str = "Datasets"
     port: int = 9000
+    # The address to listen on. Unset, every interface of the machine, as
+    # nicegui does; "127.0.0.1" keeps it to the machine itself, for a proxy or
+    # `tailscale serve` in front to decide who else gets in.
+    host: str | None = field(default_factory=lambda: os.getenv("DEPOT_GUI_HOST") or None)
     # The one password every page and endpoint sits behind — the browser's own
     # prompt, any user name. Out of the environment unless given, the way
     # depot.config reads DEPOT_SOURCE; unset, the interface is open as before.

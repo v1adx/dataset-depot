@@ -125,7 +125,7 @@ def start(settings: Settings) -> None:
         else:
             await _dataset_page(key, catalog)
 
-    ui.run(title=settings.title, port=settings.port, reload=False)
+    ui.run(title=settings.title, host=settings.host, port=settings.port, reload=False)
 
 
 async def _index_page(client, catalog, positions, groups, settings) -> None:
