@@ -176,10 +176,12 @@ def apply_groups(
     for edge in edges:
         source = replaced.get(edge["data"]["source"], edge["data"]["source"])
         target = replaced.get(edge["data"]["target"], edge["data"]["target"])
-        if source == target or (source, target) in seen:
+        arrow = "~>" if edge.get("classes") == "mutates" else "->"
+        line = f"{source}{arrow}{target}"
+        if source == target or line in seen:
             continue  # inside one collapsed group, or a second arrow along the same line
-        seen.add((source, target))
-        redrawn.append({"data": {"id": f"{source}->{target}", "source": source, "target": target}})
+        seen.add(line)
+        redrawn.append({**edge, "data": {"id": line, "source": source, "target": target}})
     return drawn, redrawn
 
 

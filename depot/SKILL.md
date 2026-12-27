@@ -42,6 +42,10 @@ Each is a list of functions taking the dataset. They run in this order:
 
 ## Rules you cannot read off the code
 
+**Writing into another dataset's source? Name that dataset in `mutates`.** Any
+phase counts, utilities included. It is only a description, drawn as a dashed
+arrow: it does not order the run or wake anything, so it never replaces a ref.
+
 **Read a ref with `ref.dataframe`, never `ref.load()`.** By the time your
 transform runs, the runner has already brought every ref up to date, in
 topological order, each one exactly once. `load()` re-enters the runner and

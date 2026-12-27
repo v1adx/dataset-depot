@@ -175,3 +175,11 @@ def test_a_groups_table_is_the_index_cut_down_to_its_members():
     table = members_table(ROWS, Group("group:g", "raws", ["t:kredo_ifobs", "t:kredo_raw"]))
     assert table["name"].tolist() == ["kredo_raw", "kredo_ifobs"]  # the index's order
     assert "key" not in table.columns and "epoch" not in table.columns
+
+
+def test_a_dashed_edge_stays_dashed_beside_a_solid_one():
+    dashed = {"data": {"id": "t:kredo~>a:all", "source": "t:kredo", "target": "a:all"}, "classes": "mutates"}
+    groups = {"group:g": Group("group:g", "Kredo", KREDO, True)}
+    _, edges = apply_groups(ROWS, NODES(), EDGES() + [dashed], groups, {})
+    assert [(e["data"]["id"], e.get("classes")) for e in edges] == [
+        ("group:g->a:all", None), ("group:g~>a:all", "mutates")]

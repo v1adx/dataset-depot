@@ -89,3 +89,9 @@ def test_several_targets_share_one_order():
     right = _d("right", [shared])
 
     assert [x.name for x in topological(left, right)] == ["shared", "left", "right"]
+
+
+def test_mutating_a_ref_is_not_a_cycle_and_orders_nothing():
+    a, outside = _d("a"), _d("outside")
+    b = Dataset(name="b", type="t", refs=[a], mutates=[a, outside])
+    assert [n.key for n in topological(b)] == ["t:a", "t:b"]

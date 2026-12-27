@@ -8,12 +8,12 @@ from depot_gui.flow import build_edges, build_nodes, make_label, make_pipeline
 
 
 def rows(*records) -> pd.DataFrame:
-    columns = ["key", "type", "name", "layer", "refs", "epoch", "pipeline", "doc"]
+    columns = ["key", "type", "name", "layer", "refs", "mutates", "epoch", "pipeline", "doc"]
     return pd.DataFrame(list(records), columns=columns)
 
 
-def row(key, type_, name, layer=0, refs=(), epoch=0.0, pipeline=(), doc=""):
-    return [key, type_, name, layer, list(refs), epoch, list(pipeline), doc]
+def row(key, type_, name, layer=0, refs=(), epoch=0.0, pipeline=(), doc="", mutates=()):
+    return [key, type_, name, layer, list(refs), list(mutates), epoch, list(pipeline), doc]
 
 
 # --- make_label ---
@@ -156,6 +156,21 @@ def test_no_refs_means_no_edges(settings):
 def test_a_ref_outside_the_table_is_dropped(settings):
     frame = rows(row("staging:sales", "staging", "sales", refs=["gone:missing"]))
     assert build_edges(frame) == []
+
+
+def test_mutates_is_a_dashed_edge_back_to_the_ref(settings):
+    frame = rows(
+        row("source:records", "source", "records"),
+        row("staging:sales", "staging", "sales", layer=1, refs=["source:records"],
+            mutates=["source:records", "gone:missing"]),
+    )
+    there, back = build_edges(frame)
+    assert "classes" not in there
+    assert back == {
+        "data": {"id": "staging:sales~>source:records",
+                 "source": "staging:sales", "target": "source:records"},
+        "classes": "mutates",
+    }
 
 
 # --- node states ---

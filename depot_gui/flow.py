@@ -90,9 +90,10 @@ def build_nodes(rows: pd.DataFrame, positions: dict, settings: Settings) -> list
 
 
 def build_edges(rows: pd.DataFrame) -> list[dict]:
-    """Edges from the refs column. A ref outside the table is dropped in
-    silence — an arrow into a node that is not on the canvas has nowhere to
-    go."""
+    """Edges from the refs column, and from the mutates column the other way
+    round: out of the dataset, into the one it changes. An end outside the
+    table is dropped in silence — an arrow into a node that is not on the
+    canvas has nowhere to go."""
     known = set(rows["key"])
     edges = []
     for record in rows.to_dict("records"):
@@ -102,6 +103,13 @@ def build_edges(rows: pd.DataFrame) -> list[dict]:
                 continue
             edges.append({
                 "data": {"id": f"{source}->{target}", "source": source, "target": target}
+            })
+        for mutated in record["mutates"]:
+            if mutated not in known:
+                continue
+            edges.append({
+                "data": {"id": f"{target}~>{mutated}", "source": target, "target": mutated},
+                "classes": "mutates",
             })
     return edges
 
@@ -266,7 +274,11 @@ class FlowGraph:
              member_of: dict[str, str] | None = None) -> None:
         """Draw the graph. ``member_of`` maps the members of collapsed groups to
         their cards, so a run event for a hidden member lights its card."""
-        elements_json = json.dumps(nodes + edges, ensure_ascii=False)
+        # Added after the layout has run: an arrow going back would be a cycle
+        # to dagre, and would move the cards.
+        mutates = [e for e in edges if e.get("classes") == "mutates"]
+        elements_json = json.dumps(nodes + [e for e in edges if e not in mutates], ensure_ascii=False)
+        mutates_json = json.dumps(mutates, ensure_ascii=False)
         member_json = json.dumps(member_of or {}, ensure_ascii=False)
         node_w = theme.NODE_WIDTH
         node_h = theme.NODE_HEIGHT
@@ -380,10 +392,17 @@ class FlowGraph:
                     'control-point-distances': 30,
                     'control-point-weights': 0.5
                 }}
+            }},
+            {{
+                // Bowed further than a ref, so the two stay apart when they
+                // run the same way.
+                selector: 'edge.mutates',
+                style: {{ 'line-style': 'dashed', 'control-point-distances': 60 }}
             }}
         ],
         layout: {layout_js}
     }});
+    cy.add({mutates_json});
 
     container._cy = cy;
     container._memberOf = {member_json};

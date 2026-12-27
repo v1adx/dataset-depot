@@ -56,7 +56,7 @@ class DatasetIndex(Dataset):
     load_all: bool = False
 
     COLUMNS = ["type", "name", "class", "module", "doc", "pipeline", "layer", "refs",
-               "dependants", "changed", "timestamp", "rows", "size_in_memory",
+               "mutates", "dependants", "changed", "timestamp", "rows", "size_in_memory",
                "size_of_cache"]
 
     @staticmethod
@@ -101,6 +101,7 @@ class DatasetIndex(Dataset):
                                for func in phase],
             "layer":          layer,
             "refs":           [ref.key for ref in d.refs],
+            "mutates":        [m.key for m in d.mutates],
             "dependants":     dependants,
             "changed":        pd.to_datetime(d.changed, unit="s") if d.changed else pd.NaT,
             "timestamp":      pd.to_datetime(d.timestamp, unit="s") if d.timestamp else pd.NaT,

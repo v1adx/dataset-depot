@@ -57,14 +57,13 @@ class Catalog:
         df = self._index.load().copy()
         df["key"] = df["type"] + ":" + df["name"]
         df["epoch"] = _to_epoch(df["timestamp"])
-        if "pipeline" not in df.columns:
+        for column in {"pipeline", "mutates"} - set(df.columns):
             # A table written before the column existed. The index probe
             # watches the dataset modules and other metafiles, not depot's own
             # source, so nothing here would rebuild it on its own — and a
-            # missing column is a KeyError in build_nodes rather than a
-            # tooltip without a chain. Fills itself in on the next run of
-            # anything.
-            df["pipeline"] = [[] for _ in range(len(df))]
+            # missing column is a KeyError when the graph is built rather than a
+            # detail left out. Fills itself in on the next run of anything.
+            df[column] = [[] for _ in range(len(df))]
         return df
 
     def failures(self) -> dict[str, str]:

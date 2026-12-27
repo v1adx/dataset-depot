@@ -281,6 +281,7 @@ def test_lists_every_dataset_in_the_depot(tiny_depot):
     assert df.loc["source", "type"] == "raw"
     assert df.loc["derived", "refs"] == ["raw:source"]
     assert df.loc["source", "refs"] == []
+    assert df.loc["source", "mutates"] == []
 
 
 def test_reports_size_without_opening_the_parquet(tiny_depot, monkeypatch):

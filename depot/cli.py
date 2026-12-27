@@ -130,6 +130,7 @@ def cmd_ls(args) -> None:
         {
             "key": key, "layer": depth[key], "dependants": counts[key],
             "refs": [r.key for r in f.dataset.refs],
+            "mutates": [m.key for m in f.dataset.mutates],
             "class": type(f.dataset).__name__, "module": f.module,
             "cache": f.dataset.cache, "threshold": f.dataset.threshold,
             "probe": bool(f.dataset.probe),
@@ -153,6 +154,7 @@ def cmd_show(args) -> None:
         "doc": found.doc if found else "",
         "class": type(dts).__name__,
         "refs": [r.key for r in dts.refs],
+        "mutates": [m.key for m in dts.mutates],
         "threshold": dts.threshold,
         "probe": bool(dts.probe),
         "cache": dts.cache,
@@ -177,6 +179,7 @@ def cmd_show(args) -> None:
         "",
         f"  module     {payload['module']}",
         f"  refs       {', '.join(payload['refs']) or '—'}",
+        *([f"  mutates    {', '.join(payload['mutates'])}"] if payload["mutates"] else []),
         f"  freshness  {_freshness(dts)}",
         f"  cache      {'parquet' if dts.cache else 'metadata only (the frame is a delta)'}",
         f"  stored     {payload['rows']} rows, {len(meta.schema)} columns"
@@ -238,7 +241,9 @@ def cmd_reset(args) -> None:
 
 def cmd_graph(args) -> None:
     pool = [n for n in graph.topological(_target(args.name))] if args.name else registry.datasets()
-    edges = [(r.key, d.key) for d in pool for r in d.refs if r.key in {p.key for p in pool}]
+    known = {d.key for d in pool}
+    edges = [(r.key, d.key) for d in pool for r in d.refs if r.key in known]
+    mutates = [(d.key, m.key) for d in pool for m in d.mutates if m.key in known]
 
     if args.format == "mermaid":
         ids = {d.key: f"n{i}" for i, d in enumerate(pool)}
@@ -246,12 +251,13 @@ def cmd_graph(args) -> None:
             ["graph TD"]
             + [f'    {ids[d.key]}["{d.key}"]' for d in pool]
             + [f"    {ids[a]} --> {ids[b]}" for a, b in edges]
+            + [f"    {ids[a]} -.-> {ids[b]}" for a, b in mutates]
         )
     else:
         depth = registry.layers(pool)
         text = "\n".join(f"  {'  ' * depth[d.key]}{d.key}" for d in sorted(pool, key=lambda d: (depth[d.key], d.key)))
 
-    _emit({"nodes": [d.key for d in pool], "edges": edges}, args.json, text)
+    _emit({"nodes": [d.key for d in pool], "edges": edges, "mutates": mutates}, args.json, text)
 
 
 def cmd_check(args) -> None:

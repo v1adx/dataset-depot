@@ -138,6 +138,10 @@ The phases run in this order, each a list of functions taking the dataset:
 keeps only metadata — for data whose product lives elsewhere, such as rows
 pushed into a database; reading its dataframe outside a run fetches it anew.
 
+`mutates=[...]` is optional and lists the datasets whose source this one writes
+to, a table it was read from included. It is only a description: the graph draws
+it as a dashed arrow, and the runner ignores it.
+
 ## Commands
 
 ```

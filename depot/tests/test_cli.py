@@ -134,6 +134,16 @@ def test_graph_indents_by_layer(depot_tree, capsys):
     assert lines[1].startswith("    ")  # one layer deeper
 
 
+def test_mutates_shows_in_the_graph_and_in_show(depot_tree, capsys):
+    top = depot_tree / "marts" / "top.py"
+    top.write_text(top.read_text(encoding="utf-8").replace("refs=[source]", "refs=[source], mutates=[source]"),
+                   encoding="utf-8")
+    main(["graph", "--format", "mermaid"])
+    assert "-.->" in _out(capsys)
+    main(["show", "marts:top"])
+    assert "mutates    raw:source" in _out(capsys)
+
+
 def test_graph_speaks_mermaid(depot_tree, capsys):
     main(["graph", "--format", "mermaid"])
     out = _out(capsys)

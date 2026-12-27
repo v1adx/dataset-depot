@@ -204,12 +204,18 @@ class Dataset:
     idempotent. Anything else went outside to a source that cannot say how old
     its answer is, and only the moment of fetching is honest.
 
+    ``mutates`` names the datasets whose source this one writes to: a report
+    that fills a missing rate into the table it was read from. It is a
+    description, for the graph and for a reader. The runner never looks at it,
+    so it orders nothing, wakes nothing, and naming a ref here is not a cycle.
+
     ``props`` is free-form configuration for this dataset's own callables.
     """
 
     name: str | None = None
     type: str | None = None
     refs: list["Dataset"] = field(default_factory=list)
+    mutates: list["Dataset"] = field(default_factory=list, repr=False, kw_only=True)
 
     extractors: list[Callable] = field(default_factory=list, repr=False)
     transforms: list[Callable] = field(default_factory=list, repr=False)
