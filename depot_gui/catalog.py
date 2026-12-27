@@ -5,10 +5,9 @@ surface that has to be checked against depot for compatibility — the package
 ships on its own, separately from any project that uses it.
 
 The division of labour inside: the index answers for the shape of the graph and
-for cold state, a live Dataset for content and execution. The index is read from
-parquet and imports no dataset module, so the application starts instantly; the
-import (~0.4 s for forty modules) is paid once per process, on the first request
-for a live dataset.
+for cold state, a live Dataset for content and execution. The first page after a
+start builds the index anew, which imports the dataset modules (~0.4 s for forty
+of them, plus whatever they import); later pages read the table.
 """
 from __future__ import annotations
 
@@ -41,6 +40,10 @@ class Catalog:
         # shared on purpose — `depot show system:index` then reports exactly
         # what the interface is looking at.
         self._index = DatasetIndex(root=settings.datasets, type="system", name="index")
+        # Built anew at every start. The stored table may come from a process
+        # that imported a module before it was edited, and so describe the old
+        # refs; no file has moved since, and the probe would let it stand.
+        self._index.reset()
         self._live: dict[str, Dataset] = {}
 
     # ----------------------------------------------------------------- index

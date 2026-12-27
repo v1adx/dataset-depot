@@ -244,3 +244,19 @@ def test_running_the_index_produces_its_table(depot_tree):
     catalog = Catalog(depot_tree)
     catalog.dataset(catalog.index_key).pipeline()
     assert not catalog.dataset(catalog.index_key).dataframe.empty
+
+
+def test_a_new_catalog_does_not_trust_the_stored_table(depot_tree):
+    """An interface that has run since before an edit describes the module it
+    imported back then, and stores that. No file moves afterwards, so the
+    probe alone would hand the old refs to the interface started next."""
+    from depot import cache
+
+    index = Catalog(depot_tree)._index
+    index.load()
+    index.dataframe = index.dataframe.assign(refs=[[] for _ in range(len(index.dataframe))])
+    cache.save(index)
+
+    rows = Catalog(depot_tree).rows().set_index("key")
+
+    assert list(rows.loc["staging:sales", "refs"]) == ["source:records"]

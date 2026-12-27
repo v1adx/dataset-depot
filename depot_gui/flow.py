@@ -1,9 +1,8 @@
 """The depot as a graph: the data cytoscape needs, and the widget around it.
 
-A node is built from a row of the index, not from a live Dataset — at startup
-not one dataset module has been imported, and the graph is drawn from the
-parquet table. That is why these functions take a type, a name and a time
-rather than an object.
+A node is built from a row of the index, not from a live Dataset: the graph is
+drawn from the index table. That is why these functions take a type, a name and
+a time rather than an object.
 """
 from __future__ import annotations
 
