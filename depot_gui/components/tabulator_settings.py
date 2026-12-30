@@ -27,7 +27,7 @@ class TabulatorPageSettings:
         self._col_states: dict[str, dict] = {}
         self._groupby_order: list[str] = []
         self._columns_order: list[str] = []
-        self._id_to_col: dict[int, str] = {}
+        self._id_to_col: dict[str, str] = {}
         self._groupby_col_id: int = 0
         self._columns_col_id: int = 0
 
@@ -70,18 +70,19 @@ class TabulatorPageSettings:
         with ui.column().classes("gap-4 w-full"):
             with ui.card().props("flat bordered").classes("w-full"):
                 ui.label("Group By").classes("font-bold text-sm q-mb-xs")
-                with ui.column().classes("gap-2 w-full") as groupby_col:
+                # An empty column is 0px high, and there is nowhere to drop a card.
+                with ui.column().classes("gap-2 w-full").style("min-height:48px") as groupby_col:
                     for name in self._groupby_order:
                         card = self._build_column_card(name)
-                        self._id_to_col[card.id] = name
+                        self._id_to_col[card.html_id] = name
             self._groupby_col_id = groupby_col.id
 
             with ui.card().props("flat bordered").classes("w-full"):
                 ui.label("Columns").classes("font-bold text-sm q-mb-xs")
-                with ui.column().classes("gap-2 w-full") as columns_col:
+                with ui.column().classes("gap-2 w-full").style("min-height:48px") as columns_col:
                     for name in self._columns_order:
                         card = self._build_column_card(name)
-                        self._id_to_col[card.id] = name
+                        self._id_to_col[card.html_id] = name
             self._columns_col_id = columns_col.id
 
         ui.run_javascript(f"""
@@ -121,14 +122,11 @@ class TabulatorPageSettings:
         return card
 
     async def _apply(self) -> None:
-        result = await ui.run_javascript(rf"""
+        result = await ui.run_javascript(f"""
             function getIds(niceId) {{
                 var el = getHtmlElement(niceId);
                 if (!el) return [];
-                return Array.from(el.children).map(function(c) {{
-                    var m = c.id && c.id.match(/^c(\d+)$/);
-                    return m ? parseInt(m[1]) : null;
-                }}).filter(function(n) {{ return n !== null; }});
+                return Array.from(el.children).map(function(c) {{ return c.id; }});
             }}
             return {{gb: getIds({self._groupby_col_id}), cols: getIds({self._columns_col_id})}};
         """)
